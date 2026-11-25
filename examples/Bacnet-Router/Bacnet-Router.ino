@@ -111,7 +111,6 @@ BIP_Port BIP1(BacnetDatalink::BIP, ROUTER_NETWORK_BIP_ETH, &EthPort);
 IPAddress WiFiIp = {192,168,0,152};
 IPAddress WiFiGateway = {192,168,0,1};
 IPAddress WiFiSubnet = {255,255,255,0};
-WiFiServer WiFI(WiFiIp);
 const char* ssid     = "MyNetworkSSID"; // Change this to your WiFi SSID
 const char* WiFiPassword = "MyWiFiPassword"; // Change this to your WiFi password
 constexpr uint16_t bacnetWiFiUdpPort = 47809; // BAC1

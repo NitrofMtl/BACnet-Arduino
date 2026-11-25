@@ -1812,7 +1812,6 @@ static bool Schedule_Member_Target_Is_Local(
     if (pMember->deviceIdentifier.instance == Device_Object_Instance_Number()) {
         return true;
     }
-
     return false;
 }
 
@@ -2142,6 +2141,12 @@ static int Schedule_Weekly_Schedule_Element_Length(
         apdu, apdu_size, 0, NULL, NULL);
 }
 
+void (*Schedule_Save_Property_Callback)(uint32_t instance);
+void Schedule_Save_Property_Callback_Set(void (*callback)(uint32_t instance))
+{
+    Schedule_Save_Property_Callback = callback;
+}
+
 /**
  * @brief Write a property to the Schedule object
  * @param wp_data - pointer to the write property data
@@ -2363,6 +2368,11 @@ bool Schedule_Write_Property(BACNET_WRITE_PROPERTY_DATA *wp_data)
             break;
     }
 
+    if (Schedule_Save_Property_Callback && 
+        status && 
+        wp_data->object_property != PROP_PRESENT_VALUE ) {
+        Schedule_Save_Property_Callback(wp_data->object_instance);
+    }
     return status;
 }
 
@@ -2611,7 +2621,9 @@ Schedule_Write_Members(uint32_t object_instance, struct object_data *pObject)
             wp_data.application_data, &pObject->Present_Value);
         /* ignore individual failures - continue with the remaining
            members of the list */
-        (void)Write_Property_Internal_Callback(&wp_data);
+        //(void)Write_Property_Internal_Callback(&wp_data);
+        bool success = Write_Property_Internal_Callback(&wp_data);
+
     }
     pObject->Writeback_Active = false;
 }
@@ -2636,6 +2648,7 @@ static void Schedule_Present_Value_Notify(
     if (!pObject) {
         return;
     }
+
     /* note: When Out_Of_Service is TRUE:
        functions that depend on the state of the Present_Value,
        such as writing to the members of the List_Of_Object_Property_References,
