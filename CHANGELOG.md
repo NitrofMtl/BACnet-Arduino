@@ -1,6 +1,17 @@
 
 # Changelog
 
+## [0.8.0]
+
+### Add
+-Added a simple Wi-Fi configuration example.
+-Added a persistent memory factory-reset sketch (now working on STM32).
+
+### Changed
+
+-Updated the BACnet stack to align with the latest upstream version.
+-Most of the existing Arduino API remains unchanged. The Schedule API was revised to reflect the updated upstream Schedule implementation.
+
 ## [0.7.0]
 
 ### Add

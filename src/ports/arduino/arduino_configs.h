@@ -6,10 +6,10 @@
 //Define all needed for multimode!
 
 //Ethernet configuration
-//#define BACDL_BIP //<--- Uncomment
+#define BACDL_BIP //<--- Uncomment
 
 //MSTP configuration
-//#define BACDL_MSTP //<--- Uncomment
+#define BACDL_MSTP //<--- Uncomment
 
 //ARCNET configurations
 //#define BACDL_ARCNET //<--- Uncomment
@@ -24,7 +24,7 @@
 //#define BACDL_BSC //<--- Uncomment
 
 //Router configuration
-//#define BACNET_ROUTER //<--- Uncomment
+#define BACNET_ROUTER //<--- Uncomment
 
 #ifdef BACNET_ROUTER
 //Router device's configuration
@@ -201,6 +201,5 @@
      BACNET_MSTP_PORTS_COUNT + \
      BACNET_ZIGBEE_PORTS_COUNT + \
      BACNET_BSC_PORTS_COUNT)
-
 
 #endif // ARDUINO_BACNET_CONFIGS_H

@@ -38,10 +38,10 @@
  * - Opta KVStore persistent storage API
  *
  * Notes:
- * - Configure the network settings for your local network.
- * - Schedule persistence callbacks must be registered before
- *   BACnetSchedule::begin().
+ * * Schedule example.
+ * - Register persistence callbacks before restoring or modifying the schedule.
  * - The test schedule is created only when setupSchedule() is called.
+ * 
  * - The cold-start callback uses NVIC_SystemReset(), which is specific
  *   to supported STM32 boards and should be adapted for other platforms.
  * - Change the example passwords before using this device in a real
@@ -70,6 +70,7 @@
 
 // BACnet-Arduino Arduino port
 #include "BACnet-Arduino.h"
+#include "bacnet/basic/sys/debug.h"
 
 // Verify that the shared configuration is compatible with this example.
 #if !defined(BACDL_BIP)
@@ -101,7 +102,7 @@ const deviceInfos_t deviceInfos {
     "0.1" //Application software version
 };
 
-#define TIME_UTC_OFF_ESTERN_ADVANCE -4
+#define TIME_UTC_OFF_ESTERN_ADVANCE -5
 #define DCC_PASSWORD "1234"
 #define REINIT_PASSWORD "4321"
 
@@ -117,7 +118,9 @@ const deviceInfos_t deviceInfos {
 #define MSO_FAN_MODE 0
 #define MSV_FAN_STATUS 0
 
-BACnetSchedule mainSchedule(0);
+#define EXCEPTION_PRIORITY 10
+
+//////////////////////////////////BACnetSchedule mainSchedule(0);
 // -----------------------------------------------------------------------------
 // BIP Network
 // -----------------------------------------------------------------------------
@@ -135,8 +138,8 @@ void setupNetwork();
 void setupBacnet();
 void reinitColdStartCb();
 void setupSchedule();
-bool restoreSchedule(uint32_t inst, BACnetSchedule::SchedulePersistentData *data);
-void saveSchedule(uint32_t inst, const BACnetSchedule::SchedulePersistentData &data);
+bool restoreProperty(BACNET_OBJECT_TYPE objectType, uint32_t inst, BACnetSchedule::SchedulePersistentData *data);
+void saveProperty(BACNET_OBJECT_TYPE objectType, uint32_t inst, const BACnetSchedule::SchedulePersistentData &data);
 
 // ----------------------------------------------------------------------------- 
 // Network initialization 
@@ -192,15 +195,91 @@ void setupBacnet()
     static const char fanStatusList[] = {"OFF\0" "MANUAL\0" "AUTO\0" "ALARM\0"};
     createMultiStateValue(MSV_FAN_STATUS, "FAN_STATUS", "Fan Status", fanStatusList, 3);
 
-    // Schedule persistence callbacks must be registered BEFORE begin(). 
-    // BACnetSchedule::begin() restores the saved schedule during initialization.
-    BACnetSchedule::setRestoreCallback(restoreSchedule);
-    BACnetSchedule::setSaveCallback(saveSchedule);
-    
-    BACnetSchedule::begin();
-
     Serial.print("Temperature");
     Serial.println(Analog_Value_Present_Value(AV_0));
+}
+
+
+// ----------------------------------------------------------------------------- 
+// Schedule example 
+// ----------------------------------------------------------------------------- 
+// Create a test weekly schedule. 
+// 
+// The schedule is only created when BACnetSchedule::init() is explicitly called. 
+constexpr uint32_t SCHEDULE_INSTANCE = 0;
+BACnetSchedule mainSchedule(SCHEDULE_INSTANCE);
+
+void setupSchedule()
+{
+    // Initialize the schedule with its default value.
+    BACNET_APPLICATION_DATA_VALUE value = {};
+    value.tag = BACNET_APPLICATION_TAG_UNSIGNED_INT;
+    value.type.Enumerated = 1; //DEFAULT VALUE
+
+    if (!mainSchedule.init(value)) {
+        Serial.println("Failed to initialize schedule");
+        return;
+    }
+
+    BACNET_DATE start = {2024, 1, 1, 1}; // Jan 1, 2024 (Monday)
+    BACNET_DATE end = {2099, 12, 31, 5};
+    Schedule_Effective_Period_Set(mainSchedule.getInstance(), &start, &end);
+    
+    // Link the schedule to the object it controls.
+    mainSchedule.object_Property_References_Add(OBJECT_MULTI_STATE_VALUE, MSV_FAN_STATUS);
+
+    // Register application-provided persistent storage callbacks.
+    mainSchedule.setSaveCallback(saveProperty);
+    mainSchedule.setRestoreCallback(restoreProperty);
+
+//#define SET_SCHEDULE  // Uncomment to manually configure the schedule
+#ifdef SET_SCHEDULE
+    Schedule_Name_Set(0, "My schedule");
+    BACnetDailySchedule mondaySchedule(OBJECT_MULTI_STATE_VALUE);
+    BACNET_TIME monday1 = { 10, 25, 0, 0 };
+    mondaySchedule.add(monday1, 1);
+    BACNET_TIME monday2 = { 11, 30, 0, 0 };
+    mondaySchedule.add(monday2, 2);
+    BACNET_TIME monday3 = { 12, 45, 0, 0 };
+    mondaySchedule.add(monday3, 3);
+    //direct add time
+    mondaySchedule.add({ 13, 0, 0, 0 }, 4);
+    mondaySchedule.apply(mainSchedule.getInstance(), BACNET_DAYS_OF_WEEK_MONDAY);
+
+    BACnetDailySchedule thursdaySchedule(OBJECT_MULTI_STATE_VALUE);
+    thursdaySchedule.add({ 22, 11, 0, 0 }, 1);
+    thursdaySchedule.apply(mainSchedule.getInstance(), BACNET_DAYS_OF_WEEK_THURSDAY);
+
+    BACnetDailySchedule sundaySchedule(OBJECT_MULTI_STATE_VALUE);
+    BACNET_TIME sunday1 = { 9, 21, 0 ,0};
+    sundaySchedule.add(sunday1, 2);
+    sundaySchedule.apply(mainSchedule.getInstance(), BACNET_DAYS_OF_WEEK_SUNDAY);
+
+    // Add exception schedule configuration here.
+    BACNET_SPECIAL_EVENT_ENTRY exception_chrismas = {};
+    exception_chrismas.periodTag = BACNET_SPECIAL_EVENT_PERIOD_CALENDAR_ENTRY;
+    BACNET_DATE chrismas = {2026, 12, 25};
+    exception_chrismas.period.calendarEntry.tag = BACNET_SPECIAL_EVENT_PERIOD_CALENDAR_ENTRY;
+    exception_chrismas.period.calendarEntry.type.Date = chrismas;
+    exception_chrismas.period.calendarEntry.next = nullptr;
+    //exception_chrismas.timeValues =  ???
+    exception_chrismas.priority = EXCEPTION_PRIORITY; //10
+    BACNET_TIME_VALUE tvChrismas = {};
+    tvChrismas.Time = {0, 0, 0, 0,}; //midnight
+    tvChrismas.Value.tag = BACNET_APPLICATION_TAG_UNSIGNED_INT;//ok
+    tvChrismas.Value.type.Unsigned_Int = 1;
+    BACNET_DAILY_SCHEDULE_ENTRY dseChrismas = {tvChrismas, nullptr};
+    exception_chrismas.timeValues = &dseChrismas;
+
+    Schedule_Exception_Schedule_Add(mainSchedule.getInstance(), &exception_chrismas);
+
+    mainSchedule.save(mainSchedule.getInstance());
+    Serial.println("save done");
+#endif //SET_SCHEDULE
+
+    mainSchedule.restore();
+    // Arm the alarm for the next scheduled event.
+    mainSchedule.scheduleNextEvent();
 }
 
 
@@ -216,10 +295,7 @@ void setup() {
     delay(4000);
     setupNetwork();
     setupBacnet();
-
-    // Uncomment to create/modify the test schedule. 
-    // setupSchedule();
-
+    setupSchedule();
 }
 
 // ----------------------------------------------------------------------------- 
@@ -278,25 +354,6 @@ void reinitColdStartCb()
 
 }
 
-
-// ----------------------------------------------------------------------------- 
-// Schedule example 
-// ----------------------------------------------------------------------------- 
-// Create a test weekly schedule. 
-// 
-// The schedule is only created when setupSchedule() is explicitly called. 
-// Normally the schedule is restored from persistent storage by begin().
-void setupSchedule()
-{
-    mainSchedule.setEffectivePeriod(2024, 1, 1, 2099, 12, 31);
-    mainSchedule.setDefaultEnum(1);
-    mainSchedule.set_Object_Property_Reference(OBJECT_MULTI_STATE_OUTPUT, 0);
-    mainSchedule.setSchedule(dowFriday, 0, 21, 37, 2); // Friday at 21:37 set to state 2 (ON)
-    mainSchedule.setSchedule(dowSunday, 1, 11, 14, 3); // Sunday at 11:14 set to state 3 (AUTO)
-    mainSchedule.setSchedule(dowThursday, 2, 18, 59, 1); // Thursday at 18:59 set to state 1 (OFF)
-}
-
-
 // ----------------------------------------------------------------------------- 
 // Schedule persistence 
 // ----------------------------------------------------------------------------- 
@@ -311,12 +368,12 @@ void setupSchedule()
  * 
  * @return true when valid schedule data was restored. 
  */
-bool restoreSchedule(uint32_t inst, BACnetSchedule::SchedulePersistentData *data)
+bool restoreProperty(BACNET_OBJECT_TYPE objectType, uint32_t inst, BACnetSchedule::SchedulePersistentData *data)
 {
     if (!data) return false;
     
     char key[20];
-    snprintf(key, sizeof(key), "/kv/schedule%lu", (unsigned long)inst);
+    snprintf(key, sizeof(key), "/kv/object%u_%lu", objectType, (unsigned long)inst);
 
     size_t actual_size;
     int rc = kv_get(
@@ -336,13 +393,16 @@ bool restoreSchedule(uint32_t inst, BACnetSchedule::SchedulePersistentData *data
  * The callback is responsible for storing the complete SchedulePersistentData 
  * structure using the board's persistent storage API. 
  * 
+ * @param[in] objectType BACNET_OBJECT_TYPE identifier
  * @param[in] inst Schedule instance number. 
  * @param[in] data Complete schedule data to store. 
  */
-void saveSchedule(uint32_t inst, const BACnetSchedule::SchedulePersistentData &data)
+void saveProperty(BACNET_OBJECT_TYPE objectType, uint32_t inst, const BACnetSchedule::SchedulePersistentData &data)
 {
     char key[20];
-    snprintf(key, sizeof(key), "/kv/schedule%lu", (unsigned long)inst);
+    snprintf(key, sizeof(key), "/kv/object%u_%lu", objectType, (unsigned long)inst);
 
     kv_set(key, &data, sizeof(data), 0);
 }
+
+

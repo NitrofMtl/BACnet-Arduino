@@ -10,160 +10,19 @@
 #include "bacnet/basic/object/bo.h"
 #include "bacnet/basic/object/ms-input.h"
 
-void BACnetSchedule::debugPersistentData(const SchedulePersistentData &data)
-{
-    Serial.println();
-    Serial.println(F("========== SCHEDULE PERSISTENT DATA =========="));
-
-    Serial.print(F("Version: "));
-    Serial.println(data.version);
-
-    Serial.print(F("Instance: "));
-    Serial.println(data.instance);
-
-    Serial.print(F("Name: "));
-    Serial.println(data.name);
-
-    Serial.print(F("Description: "));
-    Serial.println(data.description);
-
-    Serial.print(F("Out Of Service: "));
-    Serial.println(data.outOfService);
-
-    Serial.println(F("Write Every Scheduled Action: "));
-    //Serial.println(data.writeEveryScheduledAction);
-
-    Serial.println(F("--- Effective Period ---"));
-
-    Serial.print(F("Start Date: "));
-    Serial.print(data.effective_period.startdate.year);
-    Serial.print('/');
-    Serial.print(data.effective_period.startdate.month);
-    Serial.print('/');
-    Serial.println(data.effective_period.startdate.day);
-
-    Serial.print(F("End Date: "));
-    Serial.print(data.effective_period.enddate.year);
-    Serial.print('/');
-    Serial.print(data.effective_period.enddate.month);
-    Serial.print('/');
-    Serial.println(data.effective_period.enddate.day);
-
-    Serial.println(F("--- Default Value ---"));
-
-    Serial.print(F("Tag: "));
-    Serial.println(data.defaultValue.tag);
-
-    Serial.print(F("Value: "));
-    //Serial.println(data.defaultValue.value);
-
-    Serial.println(F("--- Weekly Schedule ---"));
-
-    for (size_t day = 0; day < BACNET_WEEKLY_SCHEDULE_SIZE; day++) {
-        Serial.print(F("Day "));
-        Serial.print(day);
-        Serial.print(F(" Count: "));
-        Serial.println(data.weeklyScheduleCount[day]);
-
-        for (size_t i = 0; i < data.weeklyScheduleCount[day]; i++) {
-            Serial.print(F("  ["));
-            Serial.print(i);
-            Serial.print(F("] Time: "));
-
-            Serial.print(data.weekly_schedule[day][i].Time.hour);
-            Serial.print(':');
-            Serial.print(data.weekly_schedule[day][i].Time.min);
-            Serial.print(':');
-            Serial.print(data.weekly_schedule[day][i].Time.sec);
-
-            Serial.print(F(" Value Tag: "));
-            Serial.print(data.weekly_schedule[day][i].Value.tag);
-
-            Serial.print(F(" Value: "));
-            //Serial.println(data.weekly_schedule[day][i].Value.value);
-        }
-    }
-
-    Serial.println(F("--- Object Property References ---"));
-
-    Serial.print(F("Reference Count: "));
-    Serial.println(data.reference_count);
-
-    for (size_t i = 0; i < data.reference_count; i++) {
-        Serial.print(F("  ["));
-        Serial.print(i);
-        Serial.print(F("] Object Type: "));
-        Serial.print(data.references[i].type);
-
-        Serial.print(F(" Instance: "));
-        Serial.println(data.references[i].instance);
-    }
-
-    Serial.println(F("--- Special Events ---"));
-
-    Serial.print(F("Special Event Count: "));
-    Serial.println(data.specialEventCount);
-
-    for (size_t i = 0; i < data.specialEventCount; i++) {
-        Serial.print(F("  Event ["));
-        Serial.print(i);
-        Serial.println(F("]"));
-
-        Serial.print(F("    Period Tag: "));
-        Serial.println(data.specialEvent[i].periodTag);
-
-        Serial.print(F("    Priority: "));
-        Serial.println(data.specialEvent[i].priority);
-
-        Serial.print(F("    Time Value Count: "));
-        Serial.println(data.specialEvent[i].timeValueSize);
-
-        switch (data.specialEvent[i].periodTag) {
-            case BACNET_SPECIAL_EVENT_PERIOD_CALENDAR_ENTRY:
-                Serial.println(F("    Calendar Entry:"));
-                break;
-
-            case BACNET_SPECIAL_EVENT_PERIOD_CALENDAR_REFERENCE:
-                Serial.print(F("    Calendar Reference Instance: "));
-                Serial.println(data.specialEvent[i].period.calendarReference.instance);
-                break;
-
-            default:
-                Serial.println(F("    Unknown Period Type"));
-                break;
-        }
-
-        for (size_t j = 0; j < data.specialEvent[i].timeValueSize; j++) {
-            Serial.print(F("    ["));
-            Serial.print(j);
-            Serial.print(F("] Time: "));
-
-            Serial.print(data.specialEvent[i].timeValues[j].Time.hour);
-            Serial.print(':');
-            Serial.print(data.specialEvent[i].timeValues[j].Time.min);
-            Serial.print(':');
-            Serial.print(data.specialEvent[i].timeValues[j].Time.sec);
-
-            Serial.print(F(" Value Tag: "));
-            Serial.print(data.specialEvent[i].timeValues[j].Value.tag);
-
-            Serial.print(F(" Value: "));
-            //Serial.println(data.specialEvent[i].timeValues[j].Value.value);
-        }
-    }
-
-    Serial.println(F("=========================================="));
-    Serial.println();
-}
-
 
 constexpr uint32_t secPerDay = 24*60*60;
 
-//BACnetSchedule* BACnetSchedule::BS_Instances[BACNET_SCHEDULE_INSTANCES] = {};
 void (*BACnetSchedule::saveCallback)(BACNET_OBJECT_TYPE objectType, uint32_t inst, const SchedulePersistentData &data) = nullptr;
 bool (*BACnetSchedule::restoreCallback)(BACNET_OBJECT_TYPE objectType, uint32_t inst, SchedulePersistentData *data) = nullptr;
 
 
+/**
+ * @brief Create a BACnet Schedule wrapper.
+ *
+ * @param inst BACnet Schedule instance number (0 to
+ * BACNET_SCHEDULE_INSTANCES - 1).
+     */
 BACnetSchedule::BACnetSchedule(uint8_t inst) : alarm(), _instance(inst)
 {
     ScheduleCallback sc;
@@ -178,6 +37,18 @@ BACnetSchedule::~BACnetSchedule()
 }
 
 
+/**
+ * @brief Initializes the BACnet Schedule object.
+ *
+ * Creates the schedule instance and configures its default value.
+ *
+ * @param value Default scheduled value, using the appropriate BACnet
+ *              application data type for the controlled object.
+ * @param customData Optional custom WriteProperty data used to configure
+ *                   additional Schedule properties during initialization.
+ *
+ * @return true if initialization succeeds, false otherwise.
+ */
 bool BACnetSchedule::init(
         const BACNET_APPLICATION_DATA_VALUE &value,
         const BACNET_WRITE_PROPERTY_DATA *customData)
@@ -213,6 +84,16 @@ bool BACnetSchedule::init(
 }
 
 
+/**
+ * @brief Adds an object property reference to the Schedule object.
+ *
+ * Adds a reference to the object controlled by this Schedule.
+ *
+ * @param objectType BACnet object type of the referenced object.
+ * @param objectInstance Instance number of the referenced object.
+ * @param ref Optional custom object property reference. If NULL, a default
+ *            reference to the object's Present_Value property is added.
+ */
 void BACnetSchedule::object_Property_References_Add(const BACNET_OBJECT_TYPE objectType,
         const uint32_t objectInstance, BACNET_DEVICE_OBJECT_PROPERTY_REFERENCE *ref)
 {
@@ -230,30 +111,21 @@ void BACnetSchedule::object_Property_References_Add(const BACNET_OBJECT_TYPE obj
     Schedule_List_Of_Object_Property_References_Add(_instance, &ref1);
 }
 
-/*
-void BACnetSchedule::begin()
-{
-    for (uint8_t i = 0; i < BACNET_SCHEDULE_INSTANCES; ++i) {
-        if (BS_Instances[i]) {
-            BS_Instances[i]->restore();
-            recalculate_PV(i);
-            BS_Instances[i]->applyPresentValue(Schedule_Object(i));
-            BS_Instances[i]->scheduleNextEvent();
-            BS_Instances[i]->arm();
-        }
-    }
-}
 
+/**
+ * @brief Restore this schedule from persistent storage.
+ *
+ * Invokes the registered restore callback. If valid schedule data is
+ * returned, the schedule descriptor is restored.
+ */
+//static void begin();
 
-void ::BACnetSchedule::setEffectivePeriod(uint16_t startYear, uint8_t startMonth, uint8_t startDay,
-                            uint16_t endYear, uint8_t endMonth, uint8_t endDay)
-{
-
-}
-*/
-
-
-
+/**
+ * @brief Convert Arduino time elements to a BACnet time.
+ *
+ * @param t Arduino-style time elements.
+ * @return Equivalent BACnet time.
+     */
 BACNET_TIME BACnetSchedule::toBACnetTime(const tmElements_t &t)
 {
     BACNET_TIME bacnetTime;
@@ -265,6 +137,15 @@ BACNET_TIME BACnetSchedule::toBACnetTime(const tmElements_t &t)
 }
 
 
+/**
+ * @brief Convert Arduino time elements to a BACnet date.
+ *
+ * Converts the weekday convention (Sunday=1 ... Saturday=7)
+ * to the BACnet convention (Monday=1 ... Sunday=7).
+ *
+ * @param t Arduino-style time elements.
+ * @return Equivalent BACnet date.
+ */
 BACNET_DATE BACnetSchedule::toBACnetDate(const tmElements_t &t)
 {
     BACNET_DATE bacnetDate;
@@ -278,6 +159,15 @@ BACNET_DATE BACnetSchedule::toBACnetDate(const tmElements_t &t)
 }
 
 
+/**
+ * @brief Convert a BACnet date and time to Arduino time elements.
+ *
+ * Converts the BACnet weekday convention to the Arduino convention.
+ *
+ * @param date BACnet date.
+ * @param time BACnet time.
+ * @return Arduino-compatible time elements.
+ */
 tmElements_t BACnetSchedule::toTimeElements(const BACNET_DATE &date, const BACNET_TIME &time)
 {
     tmElements_t t;
@@ -294,6 +184,13 @@ tmElements_t BACnetSchedule::toTimeElements(const BACNET_DATE &date, const BACNE
 }
 
 
+/**
+ * @brief Handles the next scheduled event.
+ *
+ * Callback invoked by the WeeklyAlarm handler when a scheduled
+ * time event occurs. Recalculates the Schedule Present_Value and
+ * schedules the next event.
+ */
 void BACnetSchedule::ScheduleCallback::operator()()
 {
     TimeElements t = {};
@@ -307,19 +204,23 @@ void BACnetSchedule::ScheduleCallback::operator()()
 }
 
 
+/**
+ * @brief Gets the BACnet Schedule object instance number.
+ *
+ * @return Schedule object instance number.
+ */
 uint32_t BACnetSchedule::getInstance() const
 { 
     return _instance;
 }
 
-/*
-BACnetSchedule* BACnetSchedule::getBS_Instance(uint8_t inst)
-{
-    if (inst >= BACNET_SCHEDULE_INSTANCES) return nullptr;
-    return BS_Instances[inst];
-}
-*/
 
+/**
+ * @brief Schedules the next weekly schedule event.
+ *
+ * Finds the next scheduled time value and arms the WeeklyAlarm handler
+ * to trigger at that time.
+ */
 void BACnetSchedule::scheduleNextEvent()
 {
     uint32_t tNow = now();
@@ -350,7 +251,6 @@ void BACnetSchedule::scheduleNextEvent()
         if (todayNextScheduleIndex < BACNET_DAILY_SCHEDULE_TIME_VALUES_SIZE) {
             //set the weeklyAlarm timer
             time_t nextTime = getNextEventTime(0, todayScheduleClockSec);
-            Serial.println("arm for today");
             arm(nextTime);
             return;
         }
@@ -390,8 +290,6 @@ void BACnetSchedule::scheduleNextEvent()
         if (nextScheduleIndex < entries_count) { //means a schedule found
             //set the weeklyAlarm timer
             time_t nextTime = getNextEventTime(i + 1, scheduleClockSec);
-            Serial.print("arm for: ");
-            Serial.println();
             arm(nextTime);
             return;
         }  
@@ -400,13 +298,20 @@ void BACnetSchedule::scheduleNextEvent()
     if (todayNextScheduleIndex < BACNET_DAILY_SCHEDULE_TIME_VALUES_SIZE) { //if index > scheduleSize --> no schedule found
         //set the weeklyAlarm timer
         time_t nextTime = getNextEventTime(7, todayScheduleClockSec);
-        Serial.println("arm for today next week");
         arm(nextTime);
         return;
     }
 }
 
 
+/**
+ * @brief Calculates the timestamp of the next scheduled event.
+ *
+ * @param dayToGo Number of days until the scheduled event.
+ * @param timeOfDay Scheduled time of day in seconds.
+ *
+ * @return Unix timestamp of the next scheduled event.
+ */
 uint32_t BACnetSchedule::getNextEventTime(uint8_t dayToGo, uint32_t timeOfDay)
 {
     TimeElements t = {};
@@ -421,15 +326,30 @@ uint32_t BACnetSchedule::getNextEventTime(uint8_t dayToGo, uint32_t timeOfDay)
 }
 
 
+/**
+ * @brief Arms the WeeklyAlarm handler for a scheduled event.
+ *
+ * Adds the specified timestamp to the WeeklyAlarm queue.
+ *
+ * @param time Unix timestamp at which the alarm should trigger.
+ */
 void BACnetSchedule::arm(uint32_t time)
 {
-    alarm.prettyPrintTime(time, Serial);
+    //alarm.prettyPrintTime(time, Serial); //debug helper
     alarm.alarmOff();
     alarm.setSingleAlarm(time);
     alarm.alarmOneshot();
 }
 
 
+/**
+ * @brief Converts a BACnet application data value to a primitive data value.
+ *
+ * @param data Pointer to the BACnet application data value to convert.
+ * @param dataLen Length of the encoded application data.
+ *
+ * @return Converted BACnet primitive data value.
+ */
 static BACNET_PRIMITIVE_DATA_VALUE toPrimitiveDataValue(BACNET_APPLICATION_DATA_VALUE *data, size_t dataLen)
 {
     if (dataLen ==0) return BACNET_PRIMITIVE_DATA_VALUE{};
@@ -466,12 +386,23 @@ static BACNET_PRIMITIVE_DATA_VALUE toPrimitiveDataValue(BACNET_APPLICATION_DATA_
 }
 
 
+/**
+ * @brief Saves the Schedule object's persistent configuration.
+ *
+ * Collects the schedule properties and data into a
+ * SchedulePersistentData structure and passes it to the registered
+ * save callback.
+ *
+ * @param instance BACnet Schedule object instance number.
+ *
+ * @note Storage is handled by the application through the registered
+ *       save callback.
+ */
 void BACnetSchedule::save(uint32_t instance)
 {
 #if BACNET_EXCEPTION_SCHEDULE_SIZE
     if (!saveCallback) return;
     
-    //if (scheduleSize == 0) return;
     SchedulePersistentData data;
     data.instance = instance;
     const char *name = Schedule_Name_ASCII(instance);
@@ -555,23 +486,29 @@ void BACnetSchedule::save(uint32_t instance)
             data.specialEvent[i].timeValues[j] = entries[j].Time_Value;
         }
     }
-    Serial.println("SAVE checkup");
-    debugPersistentData(data);
     saveCallback(OBJECT_SCHEDULE, instance, data);
-    Serial.println();
-    Serial.println();
-    Serial.println();
 #endif
 }
 
 
+/**
+ * @brief Saves the Schedule object's persistent configuration.
+ *
+ * Collects the schedule properties and data into a
+ * SchedulePersistentData structure and passes it to the registered
+ * save callback.
+ *
+ * @param instance BACnet Schedule object instance number.
+ *
+ * @note Storage is handled by the application through the registered
+ *       save callback.
+ */
 void BACnetSchedule::restore()
 {
     if (!restoreCallback) return;
     SchedulePersistentData data = {};
     
     if (!restoreCallback(OBJECT_SCHEDULE, _instance, &data)) return;
-    debugPersistentData(data);
     if(BACNET_SCHEDULE_SAVE_VERSION != data.version) return;
     if(data.instance != _instance) return;
 
@@ -629,12 +566,51 @@ void BACnetSchedule::restore()
 }
 
 
+/**
+ * @brief Register the callback used to save schedule data.
+ *
+ * The callback is called whenever a schedule configuration must be
+ * persisted. The application is responsible for storing the provided
+ * SchedulePersistentData using its preferred storage method.
+ *
+ * @param callback Function invoked when a schedule property is modified
+ *        and its persistent data needs to be saved.
+ *        The callback receives:
+ *        - objectType: BACnet object type (OBJECT_SCHEDULE).
+ *        - inst: Schedule object instance number.
+ *        - data: Complete persistent schedule data to be stored.
+ *
+ * @note The library does not perform storage directly. The application
+ *       must provide the storage implementation.
+ */
 void BACnetSchedule::setSaveCallback(void (*callback)(BACNET_OBJECT_TYPE objectType, uint32_t inst, const SchedulePersistentData &data))
 {
     saveCallback = callback;
 }
 
 
+/**
+ * @brief Register the callback used to restore schedule data.
+ *
+ * The callback is called during schedule initialization to retrieve
+ * previously saved schedule configuration.
+ *
+ * The callback should fill the provided SchedulePersistentData structure
+ * and return true when valid data is available.
+ *
+ * @param callback Function invoked when a schedule property is modified
+ *        and its persistent data needs to be saved.
+ *        The callback receives:
+ *        - objectType: BACnet object type (OBJECT_SCHEDULE).
+ *        - inst: Schedule object instance number.
+ *        - data: Complete persistent schedule data to be stored.
+ *
+ * @return The callback should return true if restoration succeeds,
+ *         false if no valid stored data exists.
+ *
+ * @note The library does not perform storage directly. The application
+ *       must provide the storage implementation.
+ */
 void BACnetSchedule::setRestoreCallback(bool (*callback)(BACNET_OBJECT_TYPE objectType, uint32_t inst, SchedulePersistentData *data))
 {
     restoreCallback = callback;

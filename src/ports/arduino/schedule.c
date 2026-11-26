@@ -2373,6 +2373,7 @@ bool Schedule_Write_Property(BACNET_WRITE_PROPERTY_DATA *wp_data)
         wp_data->object_property != PROP_PRESENT_VALUE ) {
         Schedule_Save_Property_Callback(wp_data->object_instance);
     }
+
     return status;
 }
 
@@ -2622,7 +2623,7 @@ Schedule_Write_Members(uint32_t object_instance, struct object_data *pObject)
         /* ignore individual failures - continue with the remaining
            members of the list */
         //(void)Write_Property_Internal_Callback(&wp_data);
-        bool success = Write_Property_Internal_Callback(&wp_data);
+        Write_Property_Internal_Callback(&wp_data);
 
     }
     pObject->Writeback_Active = false;

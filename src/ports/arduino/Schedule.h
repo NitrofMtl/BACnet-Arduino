@@ -38,97 +38,16 @@
 class BACnetSchedule
 {
 public:
-    /**
-     * @brief Create a BACnet Schedule wrapper.
-     *
-     * @param inst BACnet Schedule instance number (0 to
-     * BACNET_SCHEDULE_INSTANCES - 1).
-     */
     explicit BACnetSchedule(uint8_t inst);
-
     ~BACnetSchedule();
-
     bool init(
         const BACNET_APPLICATION_DATA_VALUE &value,
         const BACNET_WRITE_PROPERTY_DATA *customData = nullptr);
-
     void object_Property_References_Add(const BACNET_OBJECT_TYPE objectType,
         const uint32_t objectInstance, BACNET_DEVICE_OBJECT_PROPERTY_REFERENCE *ref = nullptr);
-
-    /**
-     * @brief Restore this schedule from persistent storage.
-     *
-     * Invokes the registered restore callback. If valid schedule data is
-     * returned, the schedule descriptor is restored.
-     */
-    //static void begin();
-
-    /**
-     * @brief Convert Arduino time elements to a BACnet time.
-     *
-     * @param t Arduino-style time elements.
-     * @return Equivalent BACnet time.
-     */
-    static BACNET_TIME toBACnetTime(const tmElements_t &t);
-
-    /**
-     * @brief Convert Arduino time elements to a BACnet date.
-     *
-     * Converts the weekday convention (Sunday=1 ... Saturday=7)
-     * to the BACnet convention (Monday=1 ... Sunday=7).
-     *
-     * @param t Arduino-style time elements.
-     * @return Equivalent BACnet date.
-     */
+    static BACNET_TIME toBACnetTime(const tmElements_t &t);   
     static BACNET_DATE toBACnetDate(const tmElements_t &t);
-
-    /**
-     * @brief Convert a BACnet date and time to Arduino time elements.
-     *
-     * Converts the BACnet weekday convention to the Arduino convention.
-     *
-     * @param date BACnet date.
-     * @param time BACnet time.
-     * @return Arduino-compatible time elements.
-     */
     static tmElements_t toTimeElements(const BACNET_DATE &date, const BACNET_TIME &time = {0, 0, 0, 0});
-
-    /**
-     * @brief Convert an Arduino weekday to a BACnet weekly schedule index.
-     *
-     * @param day Arduino weekday (Sunday=1 ... Saturday=7).
-     * @return BACnet weekday index (Monday=1 ... Sunday=7).
-     */
-    //static uint8_t toBACnetScheduleDayIndex(timeDayOfWeek_t day);
-
-    /**
-     * @brief Set the schedule effective period.
-     *
-     * Outside this date range, the schedule uses its default value.
-     *
-     * @param startYear Start year.
-     * @param startMonth Start month (1-12).
-     * @param startDay Start day (1-31).
-     * @param endYear End year.
-     * @param endMonth End month (1-12).
-     * @param endDay End day (1-31).
-     */
-    //void setEffectivePeriod(uint16_t startYear, uint8_t startMonth, uint8_t startDay,
-    //                        uint16_t endYear, uint8_t endMonth, uint8_t endDay);
-    
-
-
-    /**
-     * @brief Set the BACnet object referenced by this schedule.
-     *
-     * The scheduled Present_Value will be applied to the referenced object
-     * when the schedule value changes.
-     *
-     * @param type BACnet object type to reference.
-     * @param objectInstance BACnet object instance number.
-     */
-    //void set_Object_Property_Reference(BACnetObjectType type, uint32_t objectInstance);
-
     /**
      * @brief Process pending schedule events.
      *
@@ -139,35 +58,8 @@ public:
      * associated schedule callbacks.
      */
     static inline void handler(){ WeeklyAlarm::handler(); }
-
-    /**
-     * @brief Get the BACnet Schedule object instance number.
-     *
-     * @return BACnet Schedule instance associated with this object.
-     */
-    uint32_t getInstance() const;
-    /**
-     * @brief Set the BACnet write priority used when applying scheduled values.
-     *
-     * Valid priorities are 1-16 as defined by the BACnet standard.
-     *
-     * @param priority BACnet write priority.
-     * @return true on success.
-     * @return false if the priority is invalid.
-     */
-    //bool setWritePriority(uint8_t priority);
-
-    /**
-     * @brief Get the BACnet priority used when applying scheduled values.
-     *
-     * The returned priority is used when the schedule writes its Present_Value
-     * to referenced BACnet objects.
-     *
-     * @return BACnet write priority (1-16).
-     */
-    //uint8_t getWritePriority() const;
-    
     void scheduleNextEvent();
+    uint32_t getInstance() const;
 
     /**
      * @brief Persistent data representation of a BACnet Schedule object.
@@ -207,64 +99,26 @@ public:
         //checksum
     };
     friend struct SchedulePersistentData;
-static void debugPersistentData(const SchedulePersistentData &data);
-    /**
-     * @brief Register the callback used to save schedule data.
-     *
-     * The callback is called whenever a schedule configuration must be
-     * persisted. The application is responsible for storing the provided
-     * SchedulePersistentData using its preferred storage method.
-     *
-     * @param callback Function called with the schedule instance number and
-     *                 persistent schedule data.
-     *
-     * @note The library does not perform storage directly. The application
-     *       must provide the storage implementation.
-     */
-    static void setSaveCallback(void (*callback)(BACNET_OBJECT_TYPE objectType, uint32_t inst, const SchedulePersistentData &data));
 
-    /**
-     * @brief Register the callback used to restore schedule data.
-     *
-     * The callback is called during schedule initialization to retrieve
-     * previously saved schedule configuration.
-     *
-     * The callback should fill the provided SchedulePersistentData structure
-     * and return true when valid data is available.
-     *
-     * @param callback Function called with the schedule instance number and
-     *                 destination data structure.
-     *
-     * @return The callback should return true if restoration succeeds,
-     *         false if no valid stored data exists.
-     *
-     * @note The library does not perform storage directly. The application
-     *       must provide the storage implementation.
-     */
+    static void setSaveCallback(void (*callback)(BACNET_OBJECT_TYPE objectType, uint32_t inst, const SchedulePersistentData &data));
     static void setRestoreCallback(bool (*callback)(BACNET_OBJECT_TYPE objectType, uint32_t inst, SchedulePersistentData *data));
     static void save(uint32_t instance);
     void restore();
 private:
-    //static BACnetSchedule *BS_Instances[BACNET_SCHEDULE_INSTANCES];
     static void (*saveCallback)(BACNET_OBJECT_TYPE objectType, uint32_t inst, const SchedulePersistentData &data);
     static bool (*restoreCallback)(BACNET_OBJECT_TYPE objectType, uint32_t inst, SchedulePersistentData *data);
     WeeklyAlarm alarm;
     uint8_t _instance; //Schedule_Object(instance)
     bool _subsystemInitialized = false;
     
-    
-    //static BACnetSchedule *getBS_Instance(uint8_t inst);
     struct ScheduleCallback {
         BACnetSchedule *schedule = nullptr;
         void operator()();
     };
     friend struct BACnetSchedule::ScheduleCallback;
-    
-    //static void schedulePropertyWriteCallback(uint32_t instance);
+
     uint32_t getNextEventTime(uint8_t dayToGo, uint32_t timeOfDay);
-    void arm(uint32_t time);
-    
-    
+    void arm(uint32_t time);    
 };
 
 
@@ -272,12 +126,9 @@ private:
 extern "C" {
 #endif
     void Schedule_Save_Property_Callback_Set(void (*callback)(uint32_t instance));
-    //void set_Schedule_Write_Callback( ///<<<<<<<<<<<<<<<<< may be removed
-    //    void (*callback)(uint32_t PROP_INSTANCE_OF));
 #ifdef __cplusplus
 }
 #endif
-
 
 #endif //SCHEDULE_H
 
