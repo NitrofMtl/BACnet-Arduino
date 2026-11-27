@@ -20,6 +20,21 @@ Before using BACnet MS/TP, uncomment the MS/TP datalink definition in 'ports/ard
 //#define BACDL_MSTP  //<--- uncomment
 ```
 
+## Compile time macro
+
+The example includes compile-time checks to help catch missing configuration options:
+
+```cpp
+#if !defined(BACDL_MSTP)
+#error "This example requires MSTP datalink to be enable in arduino_configs.h"
+#endif
+#if defined(BACDL_MULTIPLE)
+#error "This example requires only MSTP as datalink to be enable in arduino_configs.h"
+#endif
+#if defined(BACNET_ROUTER)
+#error "This example requires BACNET_ROUTER to be disabled in arduino_configs.h"
+#endif
+```
 
 # MS/TP Transport Callbacks
 
