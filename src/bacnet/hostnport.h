@@ -61,7 +61,7 @@ typedef struct BACnetHostCharacterString {
 /* BACnetHostNPort with smaller RAM footprint using C datatypes */
 typedef struct BACnetHostNPort_Minimal {
     uint8_t tag;
-        union BACnetHostAddress_Minimal {
+    union BACnetHostAddress_Minimal {
         struct BACnetHostOctetString ip_address;
         struct BACnetHostCharacterString name;
     } host;
