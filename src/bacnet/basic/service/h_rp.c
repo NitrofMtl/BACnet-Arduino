@@ -146,7 +146,7 @@ void handler_read_property(
                     len = BACNET_STATUS_ABORT;
                     debug_print("RP: Message too large.\n");
                 } else {
-                    //debug_print("RP: Sending Ack!\n");
+                    debug_print("RP: Sending Ack!\n");
                     error = false;
                 }
             } else {

@@ -1496,13 +1496,11 @@ bool Binary_Value_Write_Property(BACNET_WRITE_PROPERTY_DATA *wp_data)
     bool status = false; /* return value */
     int len = 0;
     BACNET_APPLICATION_DATA_VALUE value = { 0 };
+    BACNET_RELIABILITY reliability = RELIABILITY_NO_FAULT_DETECTED;
     struct object_data *pObject;
 
     /* Valid data? */
     if (wp_data == NULL) {
-        return false;
-    }
-    if (wp_data->application_data_len == 0) {
         return false;
     }
     /* Decode the some of the request. */
@@ -1515,11 +1513,22 @@ bool Binary_Value_Write_Property(BACNET_WRITE_PROPERTY_DATA *wp_data)
         wp_data->error_code = ERROR_CODE_VALUE_OUT_OF_RANGE;
         return false;
     }
+    if (wp_data->application_data_len == 0) {
+        /* an empty payload is not a Null value */
+        if (!property_list_empty_write_member(
+                wp_data->object_type, wp_data->object_property,
+                wp_data->array_index)) {
+            wp_data->error_class = ERROR_CLASS_SERVICES;
+            wp_data->error_code = ERROR_CODE_INVALID_TAG;
+            return false;
+        }
+        value.tag = BACNET_APPLICATION_TAG_EMPTYLIST;
+    }
     if (!(pObject = Binary_Value_Object(wp_data->object_instance))) {
 #if (!BINARY_VALUE_INTRINSIC_REPORTING)
         (void)pObject;
 #endif
-        return BACNET_STATUS_ERROR;
+        return false;
     }
     switch (wp_data->object_property) {
         case PROP_PRESENT_VALUE:
@@ -1556,6 +1565,15 @@ bool Binary_Value_Write_Property(BACNET_WRITE_PROPERTY_DATA *wp_data)
             if (status) {
                 status = Binary_Value_Description_Write(
                     wp_data, &value.type.Character_String);
+            }
+            break;
+        case PROP_RELIABILITY:
+            status = write_property_reliability_decode(
+                wp_data, Binary_Value_Out_Of_Service(wp_data->object_instance),
+                &reliability, UINT8_MAX);
+            if (status) {
+                status = Binary_Value_Reliability_Set(
+                    wp_data->object_instance, reliability);
             }
             break;
         case PROP_OUT_OF_SERVICE:

@@ -152,7 +152,7 @@ bool Schedule_List_Of_Object_Property_References(
     unsigned index,
     BACNET_DEVICE_OBJECT_PROPERTY_REFERENCE *pMember);
 BACNET_STACK_EXPORT
-size_t 
+size_t
 Schedule_List_Of_Object_Property_References_Capacity(uint32_t object_instance);
 BACNET_STACK_EXPORT
 unsigned

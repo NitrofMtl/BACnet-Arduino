@@ -20,6 +20,7 @@
 #include "bacnet/bacstr.h"
 #include "bacnet/rp.h"
 #include "bacnet/wp.h"
+#include "bacnet/proplist.h"
 #include "bacnet/basic/sys/keylist.h"
 #include "bacnet/basic/sys/state_name.h"
 #include "bacnet/basic/services.h"
@@ -906,7 +907,10 @@ int Multistate_Input_Read_Property(BACNET_READ_PROPERTY_DATA *rpdata)
  * @param object_instance [in] BACnet network port object instance number
  * @param apdu [in] Buffer in which the APDU contents are extracted
  * @param apdu_size [in] The size of the APDU buffer
- * @return The length of the decoded apdu, or BACNET_STATUS_ERROR on error
+ * @return number of bytes decoded, or:
+ *    zero if the tag does not match (INVALID_DATA_TYPE)
+ *    BACNET_STATUS_ERANGE if decoded but is out-of-range (VALUE_OUT_OF_RANGE)
+ *    negative if the element is malformed (INVALID_DATA_ENCODING)
  */
 static int State_Text_Element_Length(
     uint32_t object_instance, uint8_t *apdu, size_t apdu_size)
@@ -917,6 +921,11 @@ static int State_Text_Element_Length(
     (void)object_instance;
     len = bacnet_character_string_buffer_application_decode(
         apdu, apdu_size, &value);
+    if (len > 0) {
+        if (value.encoding != CHARACTER_UTF8) {
+            len = BACNET_STATUS_ERANGE;
+        }
+    }
 
     return len;
 }
@@ -1034,6 +1043,7 @@ bool Multistate_Input_Write_Property(BACNET_WRITE_PROPERTY_DATA *wp_data)
     bool status = false; /* return value */
     int len = 0;
     BACNET_APPLICATION_DATA_VALUE value = { 0 };
+    BACNET_RELIABILITY reliability = RELIABILITY_NO_FAULT_DETECTED;
     unsigned count;
 
     /* Valid data? */
@@ -1049,6 +1059,17 @@ bool Multistate_Input_Write_Property(BACNET_WRITE_PROPERTY_DATA *wp_data)
         wp_data->error_class = ERROR_CLASS_PROPERTY;
         wp_data->error_code = ERROR_CODE_VALUE_OUT_OF_RANGE;
         return false;
+    }
+    if (wp_data->application_data_len == 0) {
+        /* an empty payload is not a Null value */
+        if (!property_list_empty_write_member(
+                wp_data->object_type, wp_data->object_property,
+                wp_data->array_index)) {
+            wp_data->error_class = ERROR_CLASS_SERVICES;
+            wp_data->error_code = ERROR_CODE_INVALID_TAG;
+            return false;
+        }
+        value.tag = BACNET_APPLICATION_TAG_EMPTYLIST;
     }
     switch (wp_data->object_property) {
         case PROP_PRESENT_VALUE:
@@ -1082,6 +1103,16 @@ bool Multistate_Input_Write_Property(BACNET_WRITE_PROPERTY_DATA *wp_data)
                     wp_data, &value.type.Character_String);
             }
             break;
+        case PROP_RELIABILITY:
+            status = write_property_reliability_decode(
+                wp_data,
+                Multistate_Input_Out_Of_Service(wp_data->object_instance),
+                &reliability, UINT8_MAX);
+            if (status) {
+                status = Multistate_Input_Reliability_Set(
+                    wp_data->object_instance, reliability);
+            }
+            break;
         case PROP_OUT_OF_SERVICE:
             status = write_property_type_valid(
                 wp_data, &value, BACNET_APPLICATION_TAG_BOOLEAN);
@@ -1091,6 +1122,13 @@ bool Multistate_Input_Write_Property(BACNET_WRITE_PROPERTY_DATA *wp_data)
             }
             break;
         case PROP_STATE_TEXT:
+            if ((wp_data->array_index == BACNET_ARRAY_ALL) &&
+                (wp_data->application_data_len == 0)) {
+                /* a multistate object has at least one state */
+                wp_data->error_class = ERROR_CLASS_PROPERTY;
+                wp_data->error_code = ERROR_CODE_INVALID_ARRAY_SIZE;
+                break;
+            }
             count = Multistate_Input_Max_States(wp_data->object_instance);
             wp_data->error_code = bacnet_array_write_resizable(
                 wp_data->object_instance, wp_data->array_index,

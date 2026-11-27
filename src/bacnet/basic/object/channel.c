@@ -45,6 +45,7 @@
 
 struct object_data {
     bool Out_Of_Service : 1;
+    bool Writeback_Active : 1;
     BACNET_CHANNEL_VALUE Present_Value;
     unsigned Last_Priority;
     BACNET_WRITE_STATUS Write_Status;
@@ -839,6 +840,7 @@ bool Channel_Write_Member_Value(
  * @param pObject - object instance data
  * @param value - application value
  * @param priority - BACnet priority 0=none,1..16
+ * @param busy - set to true when Channel re-entry is encountered
  *
  * @return  true if values are within range and present-value is sent.
  */
@@ -846,10 +848,12 @@ static bool Channel_Write_Members(
     struct object_data *pObject,
     uint32_t object_instance,
     const BACNET_CHANNEL_VALUE *value,
-    uint8_t priority)
+    uint8_t priority,
+    bool *busy)
 {
     BACNET_WRITE_PROPERTY_DATA wp_data = { 0 };
     bool status = false;
+    bool member_busy = false;
     unsigned m = 0;
     const BACNET_DEVICE_OBJECT_PROPERTY_REFERENCE *pMember = NULL;
 
@@ -859,9 +863,13 @@ static bool Channel_Write_Members(
     if (!value) {
         return false;
     }
-    if (pObject->Write_Status == BACNET_WRITE_STATUS_IN_PROGRESS) {
+    if (pObject->Writeback_Active) {
+        if (busy) {
+            *busy = true;
+        }
         return false;
     }
+    pObject->Writeback_Active = true;
     pObject->Write_Status = BACNET_WRITE_STATUS_IN_PROGRESS;
     debug_log_fprintf(
         DEBUG_LOG_DEBUG, stderr, "channel[%lu].Channel_Write_Members\n",
@@ -898,6 +906,11 @@ static bool Channel_Write_Members(
                         if (status) {
                             wp_data.error_code = ERROR_CODE_SUCCESS;
                         }
+                    }
+                    if (!status && (wp_data.object_type == OBJECT_CHANNEL) &&
+                        (wp_data.error_class == ERROR_CLASS_OBJECT) &&
+                        (wp_data.error_code == ERROR_CODE_BUSY)) {
+                        member_busy = true;
                     }
                     debug_log_fprintf(
                         DEBUG_LOG_DEBUG, stderr,
@@ -969,6 +982,14 @@ static bool Channel_Write_Members(
            rejects, or aborts. */
         pObject->Write_Status = BACNET_WRITE_STATUS_SUCCESSFUL;
     }
+    pObject->Writeback_Active = false;
+    if (member_busy) {
+        /* a later member must not hide a BUSY error from a previous member */
+        status = false;
+        if (busy) {
+            *busy = true;
+        }
+    }
 
     return status;
 }
@@ -992,11 +1013,13 @@ bool Channel_Present_Value_Set(
     pObject = Object_Data(object_instance);
     if (pObject) {
         if ((priority > 0) && (priority <= BACNET_MAX_PRIORITY)) {
-            bacnet_channel_value_copy(&pObject->Present_Value, value);
-            status = Channel_Write_Members(
-                pObject, object_instance, value, priority);
-            if (status) {
-                pObject->Last_Priority = priority;
+            if (!pObject->Writeback_Active) {
+                bacnet_channel_value_copy(&pObject->Present_Value, value);
+                status = Channel_Write_Members(
+                    pObject, object_instance, value, priority, NULL);
+                if (status) {
+                    pObject->Last_Priority = priority;
+                }
             }
         }
     }
@@ -1010,12 +1033,15 @@ bool Channel_Present_Value_Set(
  *
  * @param wp_data - all of the WriteProperty data structure
  * @param value - application value
- * @return true if values are within range and present-value is sent.
+ * @return true if the write request is accepted, even if a member write
+ *  failed (see Write_Status); false with OBJECT/BUSY if a write is already
+ *  in progress, or with a PROPERTY error if priority is invalid.
  */
 static bool Channel_Present_Value_Write(
     BACNET_WRITE_PROPERTY_DATA *wp_data, const BACNET_CHANNEL_VALUE *value)
 {
     bool status = false;
+    bool busy = false;
     struct object_data *pObject;
 
     pObject = Object_Data(wp_data->object_instance);
@@ -1023,19 +1049,31 @@ static bool Channel_Present_Value_Write(
         if ((wp_data->priority > 0) &&
             (wp_data->priority <= BACNET_MAX_PRIORITY)) {
             if (wp_data->priority != 6 /* reserved */) {
-                bacnet_channel_value_copy(&pObject->Present_Value, value);
-                status = Channel_Write_Members(
-                    pObject, wp_data->object_instance, value,
-                    wp_data->priority);
-                if (status) {
-                    pObject->Last_Priority = wp_data->priority;
-                    wp_data->error_class = ERROR_CLASS_PROPERTY;
-                    wp_data->error_code = ERROR_CODE_SUCCESS;
+                if (pObject->Writeback_Active) {
+                    wp_data->error_class = ERROR_CLASS_OBJECT;
+                    wp_data->error_code = ERROR_CODE_BUSY;
+                    status = false;
                 } else {
-                    wp_data->error_class = ERROR_CLASS_PROPERTY;
-                    wp_data->error_code = ERROR_CODE_VALUE_OUT_OF_RANGE;
+                    bacnet_channel_value_copy(&pObject->Present_Value, value);
+                    status = Channel_Write_Members(
+                        pObject, wp_data->object_instance, value,
+                        wp_data->priority, &busy);
+                    if (busy) {
+                        wp_data->error_class = ERROR_CLASS_OBJECT;
+                        wp_data->error_code = ERROR_CODE_BUSY;
+                        status = false;
+                    } else {
+                        if (status) {
+                            pObject->Last_Priority = wp_data->priority;
+                        }
+                        /* member write or coercion failures are reported
+                           via Write_Status and Reliability, not as an
+                           error to the WriteProperty request */
+                        wp_data->error_class = ERROR_CLASS_PROPERTY;
+                        wp_data->error_code = ERROR_CODE_SUCCESS;
+                        status = true;
+                    }
                 }
-                status = true;
             } else {
                 /* Command priority 6 is reserved for use by Minimum On/Off
                    algorithm and may not be used for other purposes in any
@@ -1367,29 +1405,6 @@ int Channel_Read_Property(BACNET_READ_PROPERTY_DATA *rpdata)
 }
 
 /**
- * @brief Decode a BACnetARRAY property element to determine the length
- * @param object_instance [in] BACnet network port object instance number
- * @param apdu [in] Buffer in which the APDU contents are extracted
- * @param apdu_size [in] The size of the APDU buffer
- * @return The length of the decoded apdu, or BACNET_STATUS_ERROR on error
- */
-static int Channel_List_Of_Object_Property_References_Length(
-    uint32_t object_instance, uint8_t *apdu, size_t apdu_size)
-{
-    BACNET_DEVICE_OBJECT_PROPERTY_REFERENCE value = { 0 };
-    int len = 0;
-    struct object_data *pObject;
-
-    pObject = Object_Data(object_instance);
-    if (pObject) {
-        len = bacnet_device_object_property_reference_decode(
-            apdu, apdu_size, &value);
-    }
-
-    return len;
-}
-
-/**
  * @brief For a given object instance-number and reference, determines if the
  * reference is for a direct self present-value reference
  * @param channel_instance [in] BACnet channel object instance number
@@ -1407,6 +1422,35 @@ static bool Channel_Member_Is_Direct_Self_Present_Value(
     return (ref->objectIdentifier.type == OBJECT_CHANNEL) &&
         (ref->objectIdentifier.instance == channel_instance) &&
         (ref->propertyIdentifier == PROP_PRESENT_VALUE);
+}
+
+/**
+ * @brief Decode a BACnetARRAY property element to determine the length
+ * @param object_instance [in] BACnet network port object instance number
+ * @param apdu [in] Buffer in which the APDU contents are extracted
+ * @param apdu_size [in] The size of the APDU buffer
+ * @return The length of the decoded apdu, or BACNET_STATUS_ERROR on error
+ */
+static int Channel_List_Of_Object_Property_References_Length(
+    uint32_t object_instance, uint8_t *apdu, size_t apdu_size)
+{
+    BACNET_DEVICE_OBJECT_PROPERTY_REFERENCE value = { 0 };
+    int len = 0;
+    struct object_data *pObject;
+
+    pObject = Object_Data(object_instance);
+    if (pObject) {
+        len = bacnet_device_object_property_reference_decode(
+            apdu, apdu_size, &value);
+        if (len > 0) {
+            if (Channel_Member_Is_Direct_Self_Present_Value(
+                    object_instance, &value)) {
+                len = BACNET_STATUS_ERANGE;
+            }
+        }
+    }
+
+    return len;
 }
 
 /**
@@ -1487,6 +1531,11 @@ static int Channel_Control_Groups_Length(
     if (pObject) {
         len = bacnet_unsigned_application_decode(
             apdu, apdu_size, &value_unsigned);
+        if (len > 0) {
+            if (value_unsigned > UINT16_MAX) {
+                len = BACNET_STATUS_ERANGE;
+            }
+        }
     }
 
     return len;
@@ -1794,7 +1843,7 @@ void Channel_Write_Group(
                    implementation does not support the execution-delay
                    property */
                 status = Channel_Write_Members(
-                    pObject, instance, &change_list->value, priority);
+                    pObject, instance, &change_list->value, priority, NULL);
                 if (status) {
                     pObject->Last_Priority = priority;
                 }
@@ -1951,6 +2000,7 @@ uint32_t Channel_Create(uint32_t object_instance)
             pObject->Out_Of_Service = false;
             pObject->Last_Priority = BACNET_NO_PRIORITY;
             pObject->Write_Status = BACNET_WRITE_STATUS_IDLE;
+            pObject->Writeback_Active = false;
             pObject->Channel_Number = 0;
             /* add to list */
             index = Keylist_Data_Add(Object_List, object_instance, pObject);
