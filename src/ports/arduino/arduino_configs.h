@@ -202,4 +202,9 @@
      BACNET_ZIGBEE_PORTS_COUNT + \
      BACNET_BSC_PORTS_COUNT)
 
+#if (BACNET_ROUTER_MAX_PORTS > 1)
+    #ifndef BACDL_MULTIPLE
+        #define BACDL_MULTIPLE 1
+    #endif
+#endif
 #endif // ARDUINO_BACNET_CONFIGS_H

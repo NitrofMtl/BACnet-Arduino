@@ -79,7 +79,6 @@ void BacnetRouterClass::poll()
             0);
 
         if (len > 0) {
-
             routingNpduHandler(
                 port.net,
                 src,
