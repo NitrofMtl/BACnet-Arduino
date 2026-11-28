@@ -1,6 +1,13 @@
 
 # Changelog
 
+## [0.8.1]
+
+### Change
+
+-Update README
+
+
 ## [0.8.0]
 
 ### Add

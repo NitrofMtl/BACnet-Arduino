@@ -6,7 +6,7 @@ BACnet-Arduino provides an Arduino-oriented interface to the BACnet stack, inclu
 
 The library keeps the BACnet protocol stack largely unchanged while providing an Arduino-specific port layer. It also provides BACnet/IP ↔ MS/TP routing through the BacnetRouterClass, including support for multiple ports and networks.
 
-> **Status:** 0.7.0
+> **Status:** 0.8.1
 
 ---
 
@@ -113,28 +113,16 @@ The BACnet device is configured through `deviceInfos_t`:
 
 ```cpp
 const deviceInfos_t deviceInfos {
-    4321,
-    "My Opta",
-    "Basic BACnet device running on Arduino",
-    "Mechanical room",
-    "Arduino",
-    "Opta Bacnet",
-    "1.0"
+    4321,  //Instance_number
+    "My Opta", //Name
+    "Basic BACnet device running on Arduino",  //description
+    "Mechanical room", //Location
+    "Arduino", //Vendor name
+    "Opta Bacnet", //Model name
+    "1.0", //Firmware revision
+    "0.1" //Application software version
 };
 ```
-
-The fields are:
-
-| Field                          | Description                  |
-| ------------------------------ | ---------------------------- |
-| `instance_number`              | BACnet Device instance       |
-| `name`                         | Device name                  |
-| `description`                  | Device description           |
-| `location`                     | Physical/device location     |
-| `vendor_name`                  | Vendor name                  |
-| `model_name`                   | Device model                 |
-| `firmware_revision`            | Firmware revision            |
-| `application_software_version` | Application software version |
 
 Pass this structure to:
 
@@ -156,8 +144,7 @@ There are several callbacks, but **not all of them are required**.
 
 | Callback                               | Required?     | Purpose                                   |
 | -------------------------------------- | ------------- | ----------------------------------------- |
-| `bacnet_time_callback_set()`           | **Yes**       | Allows BACnet to read the board clock     |
-| `handler_timesync_set_callback_set()`  | Optional      | Allows BACnet to modify the board clock   |
+| `setTimeCallback_set()`                | **Yes**       | Allows BACnet to modify the board clock   |
 | `bacnet_reinitialize_callback_set()`   | Optional      | Allows BACnet to request a board reset    |
 | `BACnetSchedule::setRestoreCallback()` | Schedule only | Restore schedules from persistent storage |
 | `BACnetSchedule::setSaveCallback()`    | Schedule only | Save schedules to persistent storage      |
@@ -552,154 +539,198 @@ The complete low-level bacnet-stack object API remains available through the sta
 
 For normal Arduino applications, prefer the Arduino port helpers where available.
 
+
 ---
+
 
 # BACnet Schedule
 
-BACnet-Arduino provides a C++ `BACnetSchedule` wrapper around the BACnet Schedule object.
+BACnet-Arduino provides a C++ `BACnetSchedule` wrapper around the BACnet Schedule object from bacnet-stack.
 
-Create a schedule:
+A schedule is created only when `BACnetSchedule::init()` is explicitly called.
+
+Create a schedule instance id:0:
 
 ```cpp
 BACnetSchedule mainSchedule(0);
 ```
 
+## Schedule Initialization
+
+Initialize the schedule with its default value:
+
+```cpp
+BACNET_APPLICATION_DATA_VALUE value = {};
+value.tag = BACNET_APPLICATION_TAG_UNSIGNED_INT;
+value.type.Unsigned_Int = 1;
+
+if (!mainSchedule.init(value)) {
+    Serial.println("Failed to initialize schedule");
+    return;
+}
+```
+
+The schedule is now created and ready for configuration.
+
 Configure its effective period:
 
 ```cpp
-mainSchedule.setEffectivePeriod(
-    2024, 1, 1,
-    2099, 12, 31);
-```
+BACNET_DATE start = {2024, 1, 1, 1};
+BACNET_DATE end = {2099, 12, 31, 5};
 
-Set the default value:
-
-```cpp
-mainSchedule.setDefaultEnum(1);
+Schedule_Effective_Period_Set(
+    mainSchedule.getInstance(), &start, &end);
 ```
 
 Configure the object controlled by the schedule:
 
 ```cpp
-mainSchedule.set_Object_Property_Reference(
-    OBJECT_MULTI_STATE_OUTPUT,
-    0);
+mainSchedule.object_Property_References_Add(
+    OBJECT_MULTI_STATE_VALUE,
+    MSV_FAN_STATUS);
 ```
 
-Add weekly events:
+This links the schedule to the Present Value property of the specified BACnet object.
+
+## Weekly Schedule
+
+Weekly events can be configured using `BACnetDailySchedule`.
+
+Create a daily schedule and add time/value pairs:
 
 ```cpp
-mainSchedule.setSchedule(
-    dowFriday,
-    0,
-    21,
-    37,
-    2);
+BACnetDailySchedule mondaySchedule(OBJECT_MULTI_STATE_VALUE);
+
+mondaySchedule.add({10, 25, 0, 0}, 1);
+mondaySchedule.add({11, 30, 0, 0}, 2);
+mondaySchedule.add({12, 45, 0, 0}, 3);
+
+mondaySchedule.apply(
+    mainSchedule.getInstance(),
+    BACNET_DAYS_OF_WEEK_MONDAY);
 ```
 
-The schedule automatically recalculates its Present Value and applies changes to the referenced BACnet object.
+The `add()` method accepts a `BACNET_TIME` and the corresponding application value. The configured entries are applied to the selected day using `apply()`.
 
-Priority is handled by the Schedule object:
+The Schedule object automatically recalculates its Present Value and applies changes to the referenced BACnet object.
+
+## Exception Schedule
+
+Exception schedules can be added using the upstream `BACNET_SPECIAL_EVENT_ENTRY` structure.
+
+For example, a Christmas exception:
 
 ```cpp
-mainSchedule.setWritePriority(10);
+BACNET_SPECIAL_EVENT_ENTRY christmas = {};
+christmas.periodTag = BACNET_SPECIAL_EVENT_PERIOD_CALENDAR_ENTRY;
+
+BACNET_DATE date = {2026, 12, 25};
+christmas.period.calendarEntry.tag =
+    BACNET_SPECIAL_EVENT_PERIOD_CALENDAR_ENTRY;
+christmas.period.calendarEntry.type.Date = date;
+christmas.period.calendarEntry.next = nullptr;
+
+christmas.priority = EXCEPTION_PRIORITY;
+
+BACNET_TIME_VALUE timeValue = {};
+timeValue.Time = {0, 0, 0, 0};
+timeValue.Value.tag = BACNET_APPLICATION_TAG_UNSIGNED_INT;
+timeValue.Value.type.Unsigned_Int = 1;
+
+BACNET_DAILY_SCHEDULE_ENTRY entry = {timeValue, nullptr};
+christmas.timeValues = &entry;
+
+Schedule_Exception_Schedule_Add(
+    mainSchedule.getInstance(), &christmas);
 ```
 
-and can be read with:
-
-```cpp
-uint8_t priority = mainSchedule.getWritePriority();
-```
+The exception period determines when the special event applies. Its `timeValues` contains the scheduled time/value entries.
 
 ---
 
 # Schedule Persistence
 
-Schedule persistence is optional, but if schedules must survive a reboot, two callbacks should be registered.
+Schedule persistence is optional. If schedules must survive a reboot, application-provided save and restore callbacks can be registered on the schedule instance.
 
-**These callbacks must be registered before `BACnetSchedule::begin()`.**
+The storage implementation is intentionally board/application-specific. This allows different platforms to use their own persistence mechanisms without adding storage dependencies to `BACnetSchedule`.
 
-```cpp
-BACnetSchedule::setRestoreCallback(restoreSchedule);
-BACnetSchedule::setSaveCallback(saveSchedule);
-
-BACnetSchedule::begin();
-```
-
-
-
-## Restore Callback
-
-The restore callback is used to provide previously saved schedule data to the Schedule API.
-
-The restore callback receives:
-
-* the Schedule instance
-* a pointer to a `SchedulePersistentData` structure to populate
-
-```cpp
-bool restoreSchedule(
-    uint32_t inst,
-    BACnetSchedule::SchedulePersistentData *data);
-```
-
-Return:
-
-```cpp
-true
-```
-
-when persistent data was available and successfully copied into `data`.
-
-Return:
-
-```cpp
-false
-```
-
-when no valid saved schedule exists.
-
-The storage implementation is intentionally board/application-specific.
-
-For example, the Opta example uses `KVStore`.
-
----
+For example, the Opta example uses Mbed OS `KVStore`.
 
 ## Save Callback
 
-The save callback receives:
-
-* the Schedule instance
-* the complete schedule data
+Register the application's save callback:
 
 ```cpp
-void saveSchedule(
-    uint32_t inst,
-    const BACnetSchedule::SchedulePersistentData &data);
+mainSchedule.setSaveCallback(saveProperty);
 ```
+
+The callback receives the Schedule object information and its `SchedulePersistentData` snapshot.
 
 The application decides how and where the data is stored.
 
-This allows different boards to use different persistence mechanisms without putting storage dependencies inside `BACnetSchedule`.
+A schedule can also be saved explicitly:
+
+```cpp
+mainSchedule.save(mainSchedule.getInstance());
+```
+
+Successful Write Property operations can also trigger the registered save callback, allowing changes made externally (for example, through YABE) to be persisted.
+
+## Restore Callback
+
+Register the application's restore callback:
+
+```cpp
+mainSchedule.setRestoreCallback(restoreProperty);
+```
+
+The restore callback provides previously saved schedule data to the Schedule API.
+
+The application is responsible for checking whether valid persistent data exists and supplying it for restoration.
+
+Restore the schedule using:
+
+```cpp
+mainSchedule.restore();
+```
+
+Restoration assumes that the schedule instance has already been created through `init()`.
 
 ---
 
-# Schedule Initialization
+# Complete Initialization Sequence
 
-The correct initialization sequence is:
+The recommended sequence is:
 
 ```cpp
-bacnet_init(&deviceInfos);
+// Create and initialize the schedule.
+if (!mainSchedule.init(value)) {
+    return;
+}
 
-BACnetSchedule::setRestoreCallback(restoreSchedule);
-BACnetSchedule::setSaveCallback(saveSchedule);
+// Configure effective period and object references.
+Schedule_Effective_Period_Set(
+    mainSchedule.getInstance(), &start, &end);
 
-BACnetSchedule::begin();
+mainSchedule.object_Property_References_Add(
+    OBJECT_MULTI_STATE_VALUE, MSV_FAN_STATUS);
+
+// Register application-provided persistence callbacks.
+mainSchedule.setSaveCallback(saveProperty);
+mainSchedule.setRestoreCallback(restoreProperty);
+
+// Configure weekly and exception schedules if required.
+
+// Restore previously saved configuration.
+mainSchedule.restore();
+
+// Arm the alarm for the next scheduled event.
+mainSchedule.scheduleNextEvent();
 ```
 
-`begin()` initializes the schedule instances and restores persistent data when a restore callback is available.
+`init()` explicitly creates the schedule instance. There is no global `begin()` call.
 
-If the schedule does not need persistence, the callbacks can be omitted.
+If persistence is not required, the callbacks can be omitted and the schedule can be configured directly through the Schedule API.
 
 ---
 
@@ -707,11 +738,13 @@ If the schedule does not need persistence, the callbacks can be omitted.
 
 BACnet-Arduino is based on the open-source `bacnet-stack` project.
 
-The original BACnet stack remains the protocol implementation, while this project provides the Arduino-specific integration and C++ helpers.
+The original BACnet stack remains the protocol implementation, while this project provides Arduino-specific integration and C++ helpers.
 
-Some upstream files are intentionally excluded or replaced in the Arduino port. In particular, the original Schedule implementation is replaced by the Arduino-specific Schedule implementation.
+Most upstream files are kept unchanged. Some files are adapted or maintained separately in the Arduino port when required by platform-specific functionality or additional integration features.
 
-The project attempts to keep changes to the upstream core minimal so that future upstream updates remain manageable.
+In particular, `schedule.c` is maintained as a port-specific copy to support the additional Write Property notification callback used by the Arduino Schedule persistence mechanism.
+
+The project aims to keep changes to the upstream core minimal so that future upstream updates remain manageable.
 
 ---
 
