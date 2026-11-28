@@ -25,6 +25,12 @@ BIP_PeripheralBase* BIP_Port::active()
 }
 
 
+void BIP_Port::setPeripheral(BIP_PeripheralBase* periph)
+{
+    _peripheral = periph;
+}
+
+
 #if !defined(BACNET_ROUTER)
 BIP_Port BIP(BacnetDatalink::BIP, 0, nullptr);
 #endif

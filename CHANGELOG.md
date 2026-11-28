@@ -12,6 +12,11 @@
 -Updated the BACnet stack to align with the latest upstream version.
 -Most of the existing Arduino API remains unchanged. The Schedule API was revised to reflect the updated upstream Schedule implementation.
 
+### Fixed
+- Fixed `BACDL_MULTIPLE` configuration for multi-port builds.
+- Fixed class definition order causing incomplete-type errors in single-port BIP builds.
+- Fixed Device Object instance number initialization when using instance 0.
+
 ## [0.7.0]
 
 ### Add

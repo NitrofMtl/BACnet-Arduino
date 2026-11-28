@@ -3,7 +3,19 @@
 #include "Arduino.h"
 #include "bacnet_peripheral.h"
 
-class BIP_Port;
+class BIP_PeripheralBase;
+class BIP_Port : public RouterPort
+{
+public:
+    BIP_Port(BacnetDatalink portType, uint16_t net, BIP_PeripheralBase* peripheral);
+    static BIP_PeripheralBase* active();
+    void setPeripheral(BIP_PeripheralBase* periph);
+private:
+    void activePeripheralSet() override;
+    static BIP_PeripheralBase* _activePeripheral;
+    BIP_PeripheralBase* _peripheral;
+};
+
 #if !defined(BACNET_ROUTER)
 extern BIP_Port BIP;
 #endif
@@ -76,19 +88,3 @@ class BIP_Peripheral : public BIP_PeripheralBase
     Teth *_ethernet;
     Tudp *_udp;
 };
-
-
-class BIP_Port : public RouterPort
-{
-public:
-    BIP_Port(BacnetDatalink portType, uint16_t net, BIP_PeripheralBase* peripheral);
-    static BIP_PeripheralBase* active();
-private:
-    void activePeripheralSet() override;
-    static BIP_PeripheralBase* _activePeripheral;
-    BIP_PeripheralBase* _peripheral;
-};
-
-#if !defined(BACNET_ROUTER)
-extern BIP_Port BIP;
-#endif

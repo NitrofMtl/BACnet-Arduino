@@ -52,9 +52,7 @@ static BACNET_CHARACTER_STRING Device_Name;
 
 void Device_Infos_Set(const deviceInfos_t *infos)
 {
-    if (infos->instance_number) {
-        Device_Set_Object_Instance_Number(infos->instance_number);
-    }
+    Device_Set_Object_Instance_Number(infos->instance_number);
     if (infos->name) {
         characterstring_init_ansi(&Device_Name, infos->name);
         Device_Set_Object_Name(&Device_Name);
