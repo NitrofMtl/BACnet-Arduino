@@ -46,28 +46,21 @@ The comparison is based on the upstream source available from April 2026. The ex
 
 **Classification:** Port adaptation / memory optimization.
 
-### 4. `hostnport.h`
+### 4. `schedule.c`
 
-**Change:** Reworked the minimal `BACnetHostNPort` representation using separate C data types.
+### 4. `schedule.c`
 
-The original implementation was replaced with:
-- `BACNET_HOST_OCTET_STRING`
-- `BACNET_HOST_CHARACTER_STRING`
-- `BACNET_HOST_ADDRESS_MINIMAL`
-- `BACNET_HOST_N_PORT_MINIMAL`
+**Changes:**
+- Disabled the upstream `schedule.c` and maintained a port-specific copy of schedule.c in the Arduino port folder.
 
-The resulting structure retains the tag, host address/name union, and port while using explicitly sized C data types.
+**Reasons:**
+- Added an object Write Property notification callback.
 
-**Reason:** Provide a minimal representation intended to reduce RAM footprint.
-
-**Origin:** Unknown. This implementation may have been adapted from an AVR port example, but this has not been confirmed.
-
-**Classification:** Port adaptation / memory optimization.
-
+**Classification:** Port adaptation
 ---
 
 ## Notes
 
-- Only intentional differences from the April 2026 upstream baseline should remain in this list.
+- Only intentional differences from the November 2026 upstream baseline should remain in this list.
 - The generated comparison report contains the actual source diffs.
 - Changes whose original purpose or source is uncertain are explicitly identified rather than assumed to be Arduino-specific requirements.
